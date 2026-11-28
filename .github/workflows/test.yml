@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [ '20', '22', '24' ]
+    name: Node.js ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      # BIZ UDGothic, the default font, for the tests that draw text;
+      # /usr/local/share/fonts is one of the directories it is looked for in
+      - name: Install BIZ UDGothic
+        run: |
+          base=https://raw.githubusercontent.com/google/fonts/main/ofl/bizudgothic
+          sudo mkdir -p /usr/local/share/fonts
+          for f in BIZUDGothic-Regular.ttf BIZUDGothic-Bold.ttf; do
+              sudo curl -fsSL -o /usr/local/share/fonts/$f $base/$f
+          done
+      - run: node --version
+      - run: npm ci
+      - run: npm test
