@@ -1,5 +1,15 @@
 Revision history for ansi2pdf
 
+0.3.2 2026-11-28T15:26:57Z
+
+    - --version shows the version
+    - Numbers given to the options are checked: a bad one, as -l 1.5 or
+      -s 0, is an error rather than ignored
+    - A file named - is the standard input
+    - An output file that cannot be written, and a fallback font that is
+      not found, are errors
+    - The manual tells how to install
+
 0.3.1 2026-11-28T11:13:05Z
 
     - The characters of a line are put in strings rather than one by
