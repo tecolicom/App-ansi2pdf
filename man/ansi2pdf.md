@@ -18,7 +18,9 @@ ansi2pdf - render terminal output with ANSI sequences to PDF
 # DESCRIPTION
 
 **ansi2pdf** reads the output of a command, as it would be shown on a
-terminal, and prints it to a PDF file.  Colors, bold, faint, italic,
+terminal, and prints it to a PDF file.  The input is the files given,
+or the standard input when none is given; a file named **-** is the
+standard input as well.  Colors, bold, faint, italic,
 underlines of every style and color, reverse video, strikethrough and
 overline are kept.  Box drawing characters are drawn as lines, and block
 elements (U+2580 to U+259F) as filled rectangles, so that tables and
@@ -186,6 +188,9 @@ file given by **--output**; it is not written to a terminal.
 **-h**, **--help**
 :   Show a summary of the options.
 
+**--version**
+:   Show the version.
+
 # FONTS
 
 The font must be monospaced, with half-width characters of half the
@@ -236,6 +241,26 @@ Print one page on each landscape sheet:
 Print a man page with a header, without borders:
 
     man -P cat ls | ansi2pdf -H -t ls --no-border -o ls.pdf
+
+# INSTALLATION
+
+With Homebrew:
+
+    brew install tecolicom/tap/app-ansi2pdf
+
+From GitHub, with Node.js 20.16 or later:
+
+    npm install -g github:tecolicom/App-ansi2pdf
+
+The default font, BIZ UDGothic, is installed by:
+
+    brew install --cask font-biz-udgothic
+
+or from https://fonts.google.com/specimen/BIZ+UDGothic into one of the
+directories in FONTS.
+
+When **man ansi2pdf** does not find this manual after installing with
+npm, add **$(npm prefix -g)/share/man** to **MANPATH**.
 
 # LIMITATIONS
 

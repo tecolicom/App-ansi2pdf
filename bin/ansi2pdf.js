@@ -43,6 +43,7 @@ const USAGE = `Usage: ansi2pdf [options] [file ...] > out.pdf
       --geometry         print the columns and lines of a logical page for
                          the given options, as "COLS LINES", and exit
   -h, --help             show this help
+      --version          show the version
 `;
 
 const FONT_DIRS = [
@@ -80,6 +81,21 @@ function fallbackFonts(given = []) {
   return [...given.map((src) => ({ src })), ...found.filter((f) => !f.name || f === noto[0])];
 }
 
+// Numbers given to the options: the lines and the columns are counts, the
+// font size and the line height are more than zero, and the margin and the
+// gap may be zero.  Anything else is an error.
+const NUMBERS = {
+  lines: 'count', width: 'count', 'font-size': 'positive', 'line-height': 'positive',
+  margin: 'size', gap: 'size',
+};
+function number(name, v) {
+  if (v === undefined) return undefined;
+  const n = /^(\d+\.?\d*|\.\d+)$/.test(v) ? Number(v) : NaN;
+  const ok = { count: Number.isInteger(n) && n >= 1, positive: n > 0, size: n >= 0 }[NUMBERS[name]];
+  if (!ok) throw new Error(`bad ${name}: ${v}`);
+  return n;
+}
+
 function findFont(name) {
   for (const dir of FONT_DIRS) {
     const f = path.join(dir, name);
@@ -113,9 +129,11 @@ async function main() {
       'fallback-font': { type: 'string', multiple: true },
       geometry: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean' },
     },
   });
   if (o.help) { process.stdout.write(USAGE); return; }
+  if (o.version) { process.stdout.write(`${require('../package.json').version}\n`); return; }
   const paper = parsePaper(o.paper);
   if (!paper) throw new Error(`unknown paper: ${o.paper}`);
   // the last of -L, -P, --no-landscape and a paper name with an orientation
@@ -130,7 +148,7 @@ async function main() {
   const margin = tokens.reduce((mm, t) => {
     if (t.kind !== 'option') return mm;
     if (t.name === 'paper') return parsePaper(t.value)?.margin ?? mm;
-    return t.name === 'margin' ? Number(t.value) : mm;
+    return t.name === 'margin' ? number('margin', t.value) : mm;
   }, undefined);
 
   let font = o.font ?? findFont('BIZUDGothic-Regular.ttf');
@@ -143,26 +161,33 @@ async function main() {
     boldFont = o['bold-font'] ?? (fs.existsSync(substitute.bold.src) ? substitute.bold : null);
   }
 
-  const num =(v) => (v === undefined ? undefined : Number(v));
+  for (const f of o['fallback-font'] ?? []) {
+    if (!fs.existsSync(f)) throw new Error(`fallback font not found: ${f}`);
+  }
+
+  const num = (name) => number(name, o[name]);
   const opt = {
-    paper: paper.paper, landscape, lines: num(o.lines), width: num(o.width),
-    pane: o.pane, border: o.border, header: o.header, gap: num(o.gap),
-    title: o.title ?? (files.length === 1 ? path.basename(files[0]) : ''),
-    fontSize: num(o['font-size']), margin, lineHeight: num(o['line-height']),
+    paper: paper.paper, landscape, lines: num('lines'), width: num('width'),
+    pane: o.pane, border: o.border, header: o.header, gap: num('gap'),
+    title: o.title ?? (files.length === 1 && files[0] !== '-' ? path.basename(files[0]) : ''),
+    fontSize: num('font-size'), margin, lineHeight: num('line-height'),
     font, boldFont, fallbackFonts: fallbackFonts(o['fallback-font']),
   };
   const geom = geometry(opt);
   // tell the size of a logical page to a program that formats the input
   if (o.geometry) { process.stdout.write(`${geom.cols} ${geom.lines}\n`); return; }
 
-  const input = files.length
-    ? files.map((f) => fs.readFileSync(f, 'utf8')).join('')
-    : fs.readFileSync(0, 'utf8');
+  // - is the standard input, as when no file is given
+  const input = (files.length ? files : ['-'])
+    .map((f) => fs.readFileSync(f === '-' ? 0 : f, 'utf8')).join('');
   // run the terminal with the width of a logical page, so that long lines wrap
   const screen = await emulate(input, { cols: geom.cols });
 
   if (!o.output && process.stdout.isTTY) throw new Error('refusing to write PDF to a terminal; use -o');
-  const out = o.output ? fs.createWriteStream(o.output) : process.stdout;
+  // open the file here, so that one that cannot be written is an error as
+  // others, not a crash in the stream
+  const out = o.output ? fs.createWriteStream(null, { fd: fs.openSync(o.output, 'w') })
+    : process.stdout;
   const info = render(screen, out, opt);
   for (const [ch, n] of info.missing) {
     const code = [...ch].map((c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0'));

@@ -10,7 +10,8 @@ const { render } = require('../src/render');
 const { placeholder } = require('../src/image');
 
 const FONT = [path.join(os.homedir(), 'Library/Fonts/BIZUDGothic-Regular.ttf'),
-              '/Library/Fonts/BIZUDGothic-Regular.ttf'].find((f) => fs.existsSync(f));
+              '/Library/Fonts/BIZUDGothic-Regular.ttf',
+              '/usr/local/share/fonts/BIZUDGothic-Regular.ttf'].find((f) => fs.existsSync(f));
 
 // a PNG of 1 x 1 pixel
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ansi2pdf-'));

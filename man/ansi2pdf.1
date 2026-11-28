@@ -12,6 +12,8 @@ ansi2pdf \- render terminal output with ANSI sequences to PDF
 .SH DESCRIPTION
 \f[B]ansi2pdf\f[R] reads the output of a command, as it would be shown
 on a terminal, and prints it to a PDF file.
+The input is the files given, or the standard input when none is given;
+a file named \f[B]\-\f[R] is the standard input as well.
 Colors, bold, faint, italic, underlines of every style and color,
 reverse video, strikethrough and overline are kept.
 Box drawing characters are drawn as lines, and block elements (U+2580 to
@@ -207,6 +209,9 @@ it to know the size to format for.
 .TP
 \f[B]\-h\f[R], \f[B]\-\-help\f[R]
 Show a summary of the options.
+.TP
+\f[B]\-\-version\f[R]
+Show the version.
 .SH FONTS
 The font must be monospaced, with half\-width characters of half the
 width of full\-width characters.
@@ -273,6 +278,31 @@ Print a man page with a header, without borders:
 .EX
 man \-P cat ls | ansi2pdf \-H \-t ls \-\-no\-border \-o ls.pdf
 .EE
+.SH INSTALLATION
+With Homebrew:
+.IP
+.EX
+brew install tecolicom/tap/app\-ansi2pdf
+.EE
+.PP
+From GitHub, with Node.js 20.16 or later:
+.IP
+.EX
+npm install \-g github:tecolicom/App\-ansi2pdf
+.EE
+.PP
+The default font, BIZ UDGothic, is installed by:
+.IP
+.EX
+brew install \-\-cask font\-biz\-udgothic
+.EE
+.PP
+or from https://fonts.google.com/specimen/BIZ+UDGothic into one of the
+directories in FONTS.
+.PP
+When \f[B]man ansi2pdf\f[R] does not find this manual after installing
+with npm, add \f[B]$(npm prefix \-g)/share/man\f[R] to
+\f[B]MANPATH\f[R].
 .SH LIMITATIONS
 Output that redraws the whole screen is interpreted on a terminal of 24
 lines, and may differ from what was seen on the real terminal.

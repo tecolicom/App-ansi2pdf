@@ -9,7 +9,8 @@ const { emulate } = require('../src/emulate');
 const { render } = require('../src/render');
 
 const FONT = [path.join(os.homedir(), 'Library/Fonts/BIZUDGothic-Regular.ttf'),
-              '/Library/Fonts/BIZUDGothic-Regular.ttf'].find((f) => fs.existsSync(f));
+              '/Library/Fonts/BIZUDGothic-Regular.ttf',
+              '/usr/local/share/fonts/BIZUDGothic-Regular.ttf'].find((f) => fs.existsSync(f));
 
 async function pdf(input, opt) {
   const screen = await emulate(input);
@@ -207,4 +208,48 @@ test('underlines that touch are joined', () => {
   assert.deepStrictEqual(spans([u(0), u(5, { color: '#ff0000' })]), [[0, 5], [5, 5]]);
   assert.deepStrictEqual(spans([u(0), u(5, { style: 3 })]), [[0, 5], [5, 5]]);
   assert.deepStrictEqual(spans([u(0), u(5, { y: 30 })]), [[0, 5], [5, 5]]);
+});
+
+test('--version shows the version of the package', () => {
+  const { execFileSync } = require('child_process');
+  const bin = path.join(__dirname, '../bin/ansi2pdf.js');
+  const { version } = require('../package.json');
+  assert.strictEqual(execFileSync(process.execPath, [bin, '--version'], { encoding: 'utf8' }),
+                     `${version}\n`);
+});
+
+test('options of numbers take only numbers of their kind', () => {
+  const { execFileSync } = require('child_process');
+  const bin = path.join(__dirname, '../bin/ansi2pdf.js');
+  const run = (...args) => {
+    try {
+      return execFileSync(process.execPath, [bin, '--geometry', ...args],
+                          { encoding: 'utf8', stdio: 'pipe' });
+    } catch (e) {
+      return e.stderr;
+    }
+  };
+  for (const [opt, bad] of [['-l', '0'], ['-l', '1.5'], ['-w', 'abc'], ['-s', '0'],
+                            ['--line-height', '0'], ['-m', 'abc'], ['--gap', '1e3']]) {
+    assert.match(run(opt, bad), /^ansi2pdf: bad [-a-z]+: /, `${opt} ${bad}`);
+  }
+  for (const [opt, good] of [['-l', '60'], ['-s', '7.5'], ['-m', '0'], ['--gap', '0']]) {
+    assert.match(run(opt, good), /^\d+ \d+\n$/, `${opt} ${good}`);
+  }
+});
+
+test('- is the standard input, and an output that cannot be written is an error',
+     { skip: !FONT && 'font not found' }, () => {
+  const { spawnSync } = require('child_process');
+  const bin = path.join(__dirname, '../bin/ansi2pdf.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ansi2pdf-'));
+  const out = path.join(dir, 'out.pdf');
+  const ok = spawnSync(process.execPath, [bin, '--font', FONT, '-', '-o', out], { input: 'text\n' });
+  assert.strictEqual(ok.status, 0, ok.stderr.toString());
+  assert.strictEqual(fs.readFileSync(out, 'latin1').slice(0, 5), '%PDF-');
+  const ng = spawnSync(process.execPath, [bin, '--font', FONT, '-o', path.join(dir, 'no/out.pdf')],
+                       { input: 'text\n' });
+  assert.strictEqual(ng.status, 1);
+  assert.match(ng.stderr.toString(), /^ansi2pdf: ENOENT/);
+  fs.rmSync(dir, { recursive: true });
 });
