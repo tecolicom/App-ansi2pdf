@@ -2,7 +2,7 @@
 title: ANSI2PDF
 section: 1
 header: User Commands
-footer: ansi2pdf 0.3.2
+footer: ansi2pdf 0.3.3
 ---
 
 # NAME

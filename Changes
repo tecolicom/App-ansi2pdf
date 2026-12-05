@@ -1,5 +1,16 @@
 Revision history for ansi2pdf
 
+0.3.3 2026-12-05T13:08:47Z
+
+    - A PDF is smaller: the strings are written in the page directly,
+      with the spaces between words, and box drawing lines leave
+      nothing in each cell; a sheet of mdee goes from 566K to 545K,
+      looking the same
+    - Strikethrough and overline are drawn as one line over the cells,
+      as underlines are
+    - A character that no font has, as an emoji drawn as a box, no
+      longer moves the characters after it to the right
+
 0.3.2 2026-11-28T15:26:57Z
 
     - --version shows the version
