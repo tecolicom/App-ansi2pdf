@@ -199,6 +199,43 @@ test('glyphs next to each other are drawn in a string', () => {
   assert.deepStrictEqual(cols(glyphRuns([g(0), g(1, { single: true }), g(2)])), [[0], [1], [2]]);
 });
 
+test('spaces are put in a string between its glyphs', () => {
+  const { glyphRuns } = require('../src/render');
+  const g = (col, o = {}) => ({ row: 0, col, width: 1, font: 'R', fg: '#000000', italic: false,
+                                sx: 1, tc: 0, single: false, ...o });
+  const sp = (col) => ({ row: 0, col, width: 1, space: true });
+  const cols = (runs) => runs.map((r) => r.map((x) => x.col));
+  // between glyphs, whatever their color; not at the ends of a string
+  assert.deepStrictEqual(cols(glyphRuns([sp(0), g(1), sp(2), sp(3), g(4), sp(5)])), [[1, 2, 3, 4]]);
+  assert.deepStrictEqual(cols(glyphRuns([g(0), sp(1), g(2, { fg: '#ff0000' })])), [[0], [2]]);
+  assert.deepStrictEqual(cols(glyphRuns([sp(0), sp(1)])), []);
+  // not when the space is not placed as the glyphs of the string are
+  assert.deepStrictEqual(cols(glyphRuns([g(0), sp(1), g(2)], () => false)), [[0], [2]]);
+  assert.deepStrictEqual(cols(glyphRuns([g(0, { single: true }), sp(1), g(2)])), [[0], [2]]);
+});
+
+test('a character that no font has is not in a string', { skip: !FONT && 'font not found' }, async () => {
+  const zlib = require('zlib');
+  const screen = await emulate('x\u{1f600}y z\n');
+  const out = new PassThrough();
+  const chunks = [];
+  out.on('data', (c) => chunks.push(c));
+  const done = new Promise((r) => out.on('end', r));
+  render(screen, out, { font: FONT, fallbackFonts: [] });
+  await done;
+  const body = Buffer.concat(chunks);
+  const strings = [];
+  for (let i = body.indexOf('stream\n'); i >= 0; i = body.indexOf('stream\n', i + 1)) {
+    let data;
+    try { data = zlib.inflateSync(body.subarray(i + 7, body.indexOf('endstream', i))); } catch { continue; }
+    for (const [, hex] of data.toString('latin1').matchAll(/<([0-9a-f]+)>/g)) strings.push(hex);
+  }
+  // the glyph of no font (0) is alone; the others are in strings
+  assert.ok(strings.includes('0000'), 'the glyph of no font is drawn');
+  assert.ok(!strings.some((h) => h.length > 4 && /^(?:.{4})*0000/.test(h)), strings.join(' '));
+  assert.ok(strings.some((h) => h.length === 12), 'y, a space and z in a string');
+});
+
 test('underlines that touch are joined', () => {
   const { joinUnderlines } = require('../src/render');
   const u = (x, o = {}) => ({ style: 1, color: '#000000', x, y: 10, w: 5, ...o });

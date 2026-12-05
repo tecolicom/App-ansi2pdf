@@ -92,16 +92,21 @@ function drawBox(doc, ch, x, y, w, h, lw, color, lines = null) {
   const [up, right, down, left] = box.arms;
   const cx = x + w / 2, cy = y + h / 2;
   const d = lw * 1.5;                          // half gap of double lines
-  doc.save();
-  doc.strokeColor(color).lineCap('butt');
-  if (box.dash) {
-    const len = (box.arms[1] ? w : h) / box.dash;
-    doc.dash(len * 0.6, { space: len * 0.4, phase: -len * 0.2 });
+  // the lines put in a lineSet are stroked with its own state; the
+  // state is set here only for the lines stroked here
+  const direct = !lines || box.dash;
+  if (direct) {
+    doc.save();
+    doc.strokeColor(color).lineCap('butt');
+    if (box.dash) {
+      const len = (box.arms[1] ? w : h) / box.dash;
+      doc.dash(len * 0.6, { space: len * 0.4, phase: -len * 0.2 });
+    }
   }
   const seg = (x1, y1, x2, y2, weight) => {
     const width = weight === H ? lw * 2.2 : lw;
-    if (lines && !box.dash) lines.add(color, width, x1, y1, x2, y2);
-    else doc.lineWidth(width).moveTo(x1, y1).lineTo(x2, y2).stroke();
+    if (direct) doc.lineWidth(width).moveTo(x1, y1).lineTo(x2, y2).stroke();
+    else lines.add(color, width, x1, y1, x2, y2);
   };
   // extension at the center so that perpendicular arms join without a notch
   const ext = (a, b) => (Math.max(a, b) === H ? lw * 1.1 : Math.max(a, b) ? lw / 2 : 0);
@@ -131,7 +136,7 @@ function drawBox(doc, ch, x, y, w, h, lw, color, lines = null) {
     seg(cx - d, Lf ? cy + d : R ? cy - d : cy, cx - d, y + h, L);
     seg(cx + d, R ? cy + d : Lf ? cy - d : cy, cx + d, y + h, L);
   }
-  doc.restore();
+  if (direct) doc.restore();
   return true;
 }
 

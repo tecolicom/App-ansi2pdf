@@ -359,8 +359,7 @@ function drawPage(doc, page, origin, L) {
   drawImages(doc, page, L.images, origin, L);
   m.lines = lineSet();
   m.glyphs = [];
-  m.decorations = [];
-  m.underlines = [];
+  m.rules = [];
   for (const [row, col] of readingOrder(page)) {
     const cells = page[row], cell = cells[col];
     if (cell.width === 0 || placeholder(cell)) continue;
@@ -372,11 +371,10 @@ function drawPage(doc, page, origin, L) {
     drawCell(doc, cell, origin.x + col * L.cw, origin.y + row * L.ch, L.cw * cell.width, m, room,
              row, col);
   }
-  for (const run of glyphRuns(m.glyphs)) drawRun(doc, run, m);
-  for (const u of joinUnderlines(m.underlines)) {
-    drawUnderline(doc, u.style, u.x, u.y, u.w, m.lw, u.color);
-  }
-  for (const f of m.decorations) f();
+  m.text = textWriter(doc);
+  for (const run of glyphRuns(m.glyphs, spaceFits(doc, m))) drawRun(doc, run, m);
+  m.text.end();
+  for (const u of joinUnderlines(m.rules)) drawUnderline(doc, u.style, u.x, u.y, u.w, m.lw, u.color);
   m.lines.draw(doc);
 }
 
@@ -390,25 +388,26 @@ function drawHeader(doc, h, left, right) {
 
 // The glyph of a cell is not drawn here but put in m.glyphs, to be drawn
 // in strings with the glyphs next to it (see glyphRuns), and the lines
-// over the cell are put in m.underlines and m.decorations, to be drawn
-// over the text.
+// over the cell (underline, strikethrough and overline) are put in
+// m.rules, to be drawn over the text joined with those next to them.
+// Strikethrough and overline are single lines.  A blank cell is put in
+// m.glyphs as a space, which a string may have between its glyphs.
 function drawCell(doc, cell, x, y, w, m, room, row, col) {
   const { fg } = colors(cell);
   const text = cell.ch;
-  if (text && text !== ' ' && !cell.invisible && !blockOf(text)) {
+  if (!text || text === ' ' || cell.invisible) {
+    if (cell.width === 1) m.glyphs.push({ row, col, width: 1, text: ' ', x, y, w, space: true });
+  } else if (!blockOf(text)) {
     if (!(isBox(text) && drawBox(doc, text, x, y, w, m.ch, m.lw, fg, m.lines))) {
       m.glyphs.push(placeGlyph(doc, cell, text, x, y, w, m, fg, room, row, col));
     }
   }
-  const line = (yy, color, width) => {
-    doc.save().lineWidth(width).strokeColor(color).moveTo(x, yy).lineTo(x + w, yy).stroke().restore();
-  };
   if (cell.underline) {
     const color = resolve(cell.ulcolor) ?? fg;
-    m.underlines.push({ style: cell.underline, color, x, y: y + m.base + m.fs * 0.15, w });
+    m.rules.push({ style: cell.underline, color, x, y: y + m.base + m.fs * 0.15, w });
   }
-  if (cell.strike) m.decorations.push(() => line(y + m.base - m.fs * 0.3, fg, m.lw));
-  if (cell.overline) m.decorations.push(() => line(y + m.lw, fg, m.lw));
+  if (cell.strike) m.rules.push({ style: 1, color: fg, x, y: y + m.base - m.fs * 0.3, w });
+  if (cell.overline) m.rules.push({ style: 1, color: fg, x, y: y + m.lw, w });
 }
 
 // Glyphs narrower than this ratio of the room are shrunk keeping the shape,
@@ -425,38 +424,69 @@ const OVERFLOW = 1.2;
 // horizontally to the cell (sx).  The glyphs of a string have the same
 // sx and tc, so each of them comes to its cell.  Others are drawn one by
 // one (single): a glyph much wider than the cell, one that may extend
-// over the room next to it, and a cell of more than one character.
+// over the room next to it, a cell of more than one character, and a
+// character that no font has, whose glyph (.notdef) pdfkit gives a wrong
+// width in the PDF, which would move the glyphs after it in a string.
 function placeGlyph(doc, cell, text, x, y, w, m, fg, room, row, col) {
   const font = m.fonts.pick(text, cell.bold);
-  doc.font(font).fontSize(m.fs);
-  const adv = doc.widthOfString(text);
   const g = { row, col, width: cell.width, cell, text, font, fg, italic: !!cell.italic,
               x, y, w, room, sx: 1, tc: 0, single: false };
   if (room || [...text].length !== 1) g.single = true;
-  else if (adv <= w * 1.01) g.tc = w - adv;
-  else if (adv * MIN_SQUEEZE <= w) g.sx = w / adv;
-  else g.single = true;
+  else Object.assign(g, placing(doc, font, text, w, m));
+  if (!g.single && doc._font.layout(text).glyphs.some((glyph) => glyph.id === 0)) g.single = true;
   return g;
+}
+
+function placing(doc, font, text, w, m) {
+  doc.font(font).fontSize(m.fs);
+  const adv = doc.widthOfString(text);
+  if (adv <= w * 1.01) return { sx: 1, tc: w - adv, single: false };
+  if (adv * MIN_SQUEEZE <= w) return { sx: w / adv, tc: 0, single: false };
+  return { sx: 1, tc: 0, single: true };
+}
+
+// Whether a space in a cell of width w can be in a string of the glyph
+// head: the font has a space, which is placed as the glyph is.
+function spaceFits(doc, m) {
+  const cache = new Map();
+  return (space, head) => {
+    const key = `${head.font} ${space.w}`;
+    if (!cache.has(key)) {
+      doc.font(head.font);
+      cache.set(key, doc._font.font.hasGlyphForCodePoint(0x20)
+        ? placing(doc, head.font, ' ', space.w, m) : { single: true });
+    }
+    const p = cache.get(key);
+    return !p.single && Math.abs(p.sx - head.sx) < EPS && Math.abs(p.tc - head.tc) < EPS;
+  };
 }
 
 // Group glyphs, given in the order of drawing, into strings: the ones
 // next to each other in a line, with the same font, color, slant and
 // placing (sx and tc).  A wide and a narrow glyph may be in a string when
 // their tc is the same, as it is when they fit their cells exactly.
+// Spaces are put in a string between its glyphs, when they are placed in
+// its font as its glyphs are (fits), so that a line of words is a
+// string; they are not drawn otherwise.
 const EPS = 1e-6;
-function glyphRuns(glyphs) {
+function glyphRuns(glyphs, fits = () => true) {
   const runs = [];
   let run = null;
+  const trim = () => { while (run?.[run.length - 1].space) run.pop(); };
   for (const g of glyphs) {
-    const p = run?.[run.length - 1];
-    if (p && !p.single && !g.single && p.row === g.row && p.col + p.width === g.col
-        && p.font === g.font && p.fg === g.fg && p.italic === g.italic
-        && Math.abs(p.sx - g.sx) < EPS && Math.abs(p.tc - g.tc) < EPS) {
+    const h = run?.[0], p = run?.[run.length - 1];
+    if (p && !h.single && !g.single && p.row === g.row && p.col + p.width === g.col
+        && (g.space ? fits(g, h)
+          : h.font === g.font && h.fg === g.fg && h.italic === g.italic
+            && Math.abs(h.sx - g.sx) < EPS && Math.abs(h.tc - g.tc) < EPS)) {
       run.push(g);
     } else {
-      runs.push(run = [g]);
+      trim();
+      run = g.space ? null : [g];
+      if (run) runs.push(run);
     }
   }
+  trim();
   return runs;
 }
 
@@ -479,23 +509,55 @@ function shapedAlone(doc, run) {
 function drawRun(doc, run, m) {
   const g = run[0];
   if (g.single) {
+    m.text.end();
     drawGlyph(doc, g.cell, g.text, g.x, g.y, g.w, m, g.fg, g.room, g.font);
     return;
   }
   if (!shapedAlone(doc, run)) {
-    for (const one of run) drawRun(doc, [one], m);
+    for (const one of run) if (!one.space) drawRun(doc, [one], m);
     return;
   }
-  doc.font(g.font).fontSize(m.fs).fillColor(g.fg);
   const skew = g.italic ? 0.2 : 0;
-  doc.save();
-  // origin at the baseline, a narrow glyph in the middle of the cell
-  doc.transform(g.sx, 0, -skew, 1, g.x + Math.max(0, g.tc) * g.sx / 2, g.y + m.base);
-  doc.text(run.map((r) => r.text).join(''), 0, 0, {
-    lineBreak: false, baseline: 'alphabetic',
-    characterSpacing: Math.abs(g.tc) < EPS ? 0 : g.tc,
-  });
-  doc.restore();
+  // origin at the baseline, a narrow glyph in the middle of the cell; the
+  // y axis of the page goes down, and that of the text up
+  m.text.put(g.font, m.fs, g.fg, Math.abs(g.tc) < EPS ? 0 : g.tc,
+             [g.sx, 0, skew, -1, g.x + Math.max(0, g.tc) * g.sx / 2, g.y + m.base],
+             run.map((r) => r.text).join(''));
+}
+
+// Strings written in the content of the page directly, not by doc.text:
+// one text object for the strings in a row, with the font, the color
+// and the character spacing set only when they change, and each string
+// placed by its text matrix.  doc.text puts each string in its own text
+// object with these set, which makes the most of the size of a page.
+// The glyphs are encoded by the font of pdfkit, which keeps them for the
+// subset and the text to be copied.  The text object is in q and Q, so
+// the state set here does not remain for others.
+function textWriter(doc) {
+  const num = (v, d = 5) => String(+v.toFixed(d));
+  let open = false, font, size, color, tc;
+  return {
+    put(name, fs, fg, spacing, matrix, text) {
+      if (!open) {
+        doc.addContent('q BT');
+        open = true;
+        font = size = color = tc = undefined;
+      }
+      doc.font(name).fontSize(fs);
+      const f = doc._font;
+      if (doc.page.fonts[f.id] == null) doc.page.fonts[f.id] = f.ref();
+      if (f.id !== font || fs !== size) doc.addContent(`/${f.id} ${num(fs, 6)} Tf`);
+      if (fg !== color) doc.addContent(`${doc._normalizeColor(fg).map((c) => num(c)).join(' ')} rg`);
+      if (spacing !== tc) doc.addContent(`${num(spacing, 6)} Tc`);
+      [font, size, color, tc] = [f.id, fs, fg, spacing];
+      doc.addContent(`${matrix.map((v) => num(v)).join(' ')} Tm`);
+      doc.addContent(`<${f.encode(text)[0].join('')}> Tj`);
+    },
+    end() {
+      if (open) doc.addContent('ET Q');
+      open = false;
+    },
+  };
 }
 
 function drawGlyph(doc, cell, text, x, y, w, m, fg, room = 0,
@@ -526,8 +588,8 @@ function drawGlyph(doc, cell, text, x, y, w, m, fg, room = 0,
   doc.restore();
 }
 
-// Join the underlines of the same style and color that touch each other
-// in a line, to draw them as one: a dotted, dashed or curly line keeps
+// Join the underlines (and the other rules) of the same style and color
+// that touch each other in a line, to draw them as one: a dotted, dashed or curly line keeps
 // its pattern over the cells, and the line is drawn once.
 function joinUnderlines(list) {
   const groups = new Map();

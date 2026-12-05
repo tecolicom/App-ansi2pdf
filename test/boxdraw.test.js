@@ -47,3 +47,12 @@ test('dashed lines are drawn in their cells', () => {
   drawBox(doc, '┆', 0, 0, 5, 10, 1, '#000', lines);
   assert.strictEqual(calls.filter((c) => c[0] === 'stroke').length, 2, 'the upper and the lower arm');
 });
+
+test('lines put in a line set leave nothing in the cell', () => {
+  const { doc, calls } = fakeDoc();
+  doc.save = () => (calls.push(['save']), doc);
+  const lines = lineSet();
+  drawBox(doc, '┼', 0, 0, 5, 10, 1, '#000', lines);
+  drawBox(doc, '╬', 5, 0, 5, 10, 1, '#000', lines);
+  assert.deepStrictEqual(calls, [], 'no state is set for them');
+});
